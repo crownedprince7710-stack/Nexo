@@ -1,0 +1,133 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXO Desktop</title>
+<style>
+:root{--bg:#0f1b2d;--bg2:#17263c;--panel:#1c2e48ee;--line:#2f4566;--tx:#eaf1fb;--mut:#9db0c9;--ac:#3ddc97;--acx:#06281a}
+:root[data-theme=light]{--bg:#dfe9f5;--bg2:#fff;--panel:#fffffff0;--line:#c3d1e3;--tx:#12233a;--mut:#51657f;--ac:#0b8f5b;--acx:#fff}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;font:15px system-ui,sans-serif;color:var(--tx)}
+body{background:radial-gradient(1200px 700px at 20% 10%,#1d4a6b55,transparent),linear-gradient(135deg,var(--bg),#0b3b3a 140%)}
+:root[data-theme=light] body{background:linear-gradient(135deg,#cfe3f7,#d9f5e8)}
+button{font:inherit;color:inherit;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--ac)}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ac)}
+input,textarea,select{font:inherit;color:var(--tx);background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+#desk{position:absolute;inset:0 0 52px 0;padding:12px;display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;gap:6px}
+.ico{width:88px;padding:8px 4px;text-align:center;border-radius:8px;cursor:pointer;user-select:none;font-size:13px}
+.ico:hover,.ico:focus{background:#ffffff22;outline:none}.ico b{display:block;font-size:30px;font-weight:400}
+#bar{position:absolute;left:0;right:0;bottom:0;height:52px;background:var(--panel);border-top:1px solid var(--line);display:flex;align-items:center;padding:0 10px;gap:6px;z-index:9000}
+#tasks{flex:1;display:flex;justify-content:center;gap:6px;overflow:hidden}
+.tb{max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tb.on{border-color:var(--ac);background:var(--ac);color:var(--acx)}
+#start{background:var(--ac);color:var(--acx);font-weight:700;border:0}
+.pop{position:absolute;bottom:60px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;z-index:9001;display:none;backdrop-filter:blur(14px)}
+.pop.show{display:block}#menu{left:50%;transform:translateX(-50%);width:min(420px,94vw)}
+#menu .list{max-height:300px;overflow:auto;margin-top:8px}#menu .list button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px}
+#menu .list button:hover{background:#ffffff18}#qs{right:8px;width:min(300px,94vw)}#np{right:8px;width:min(320px,94vw);max-height:60vh;overflow:auto}
+.row{display:flex;justify-content:space-between;align-items:center;margin:8px 0;gap:8px}
+.win{position:absolute;min-width:280px;min-height:180px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #0006;display:flex;flex-direction:column;overflow:hidden;resize:both}
+.win.max{inset:0 0 52px 0!important;width:auto!important;height:auto!important;border-radius:0;resize:none}.win.min{display:none}
+.title{display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--panel);cursor:move;user-select:none;touch-action:none}
+.title span{flex:1}.title button{padding:2px 9px}.body{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.body textarea{flex:1;min-height:100px;resize:none;font-family:ui-monospace,monospace}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.grid button{padding:10px 0}
+#ctx{position:absolute;display:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;z-index:9500}
+#ctx button{display:block;width:100%;border:0;background:none;text-align:left}
+.term{background:#0a1220;color:#b6f5d6;font-family:ui-monospace,monospace;padding:8px;border-radius:8px;flex:1;overflow:auto;white-space:pre-wrap;font-size:13px}
+.item{display:flex;justify-content:space-between;padding:6px;border-radius:6px;cursor:pointer}.item:hover{background:#ffffff14}
+@media(min-width:1600px){html{font-size:19px}}
+</style></head><body>
+<div id="desk"></div><div id="wins"></div>
+<div id="menu" class="pop" role="dialog" aria-label="Start menu"><input id="q" placeholder="Search apps" aria-label="Search apps" style="width:100%"><div class="list" id="alist"></div></div>
+<div id="qs" class="pop" role="dialog" aria-label="Quick settings"></div>
+<div id="np" class="pop" role="dialog" aria-label="Notifications"></div>
+<div id="ctx"></div>
+<div id="bar"><button id="start">NEXO</button><div id="tasks"></div>
+<button id="qsb" aria-label="Quick settings">⚙ <span id="net"></span> <span id="bat"></span></button>
+<button id="clk" aria-label="Notifications"></button></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),el=(t,p={},h="")=>Object.assign(document.createElement(t),p,{innerHTML:h});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem("nexo."+k))??d}catch{return d}},set(k,v){try{localStorage.setItem("nexo."+k,JSON.stringify(v))}catch{notify("Storage full or blocked","Could not save "+k)}}};
+// ---- Virtual file system (browser storage; phone sync arrives in Milestone 3)
+let fs=store.get("fs",{"/Documents":{dir:1},"/Downloads":{dir:1},"/Code":{dir:1},"/Documents/welcome.txt":{content:"Welcome to NEXO.\nFiles here are saved in this browser until phone sync is built."}});
+const saveFs=()=>store.set("fs",fs),kids=p=>Object.keys(fs).filter(k=>k.slice(0,k.lastIndexOf("/"))===(p==="/"?"":p)&&k!==p).sort();
+// ---- Notifications, theme
+let notes=[];function notify(t,m){notes.unshift({t,m,at:new Date()});renderNP()}
+function theme(t){document.documentElement.dataset.theme=t;store.set("theme",t)}theme(store.get("theme","dark"));
+function renderNP(){$("#np").innerHTML=`<div class="row"><b>Notifications</b><button onclick="notes=[];renderNP()">Clear all</button></div>`+(notes.length?notes.map(n=>`<div class="row"><div><b>${esc(n.t)}</b><br><small>${esc(n.m)}</small></div><small>${n.at.toLocaleTimeString([],{timeStyle:"short"})}</small></div>`).join(""):"<small>No notifications.</small>")}
+// ---- Window manager
+let z=10,wins=new Map(),uid=0;
+function open(id,arg){const a=APPS[id];const w=el("div",{className:"win",tabIndex:-1});const n=++uid,off=(n%8)*24;
+ w.style.cssText=`left:${Math.min(60+off,innerWidth/4)}px;top:${30+off}px;width:${Math.min(520,innerWidth-20)}px;height:${Math.min(400,innerHeight-100)}px;z-index:${++z}`;
+ const t=el("div",{className:"title"},`<span>${a.icon} ${a.name}</span><button aria-label="Minimize">–</button><button aria-label="Maximize">▢</button><button aria-label="Close">✕</button>`);
+ const b=el("div",{className:"body"});w.append(t,b);$("#wins").append(w);const rec={w,id,n,name:a.name};wins.set(n,rec);
+ const [mn,mx,cl]=t.querySelectorAll("button");mn.onclick=()=>{w.classList.add("min");tasks()};mx.onclick=()=>w.classList.toggle("max");cl.onclick=()=>{wins.delete(n);w.remove();tasks()};
+ t.ondblclick=e=>{if(e.target.tagName!=="BUTTON")w.classList.toggle("max")};
+ t.onpointerdown=e=>{if(e.target.tagName==="BUTTON"||w.classList.contains("max"))return;const dx=e.clientX-w.offsetLeft,dy=e.clientY-w.offsetTop;t.setPointerCapture(e.pointerId);
+  t.onpointermove=m=>{w.style.left=Math.max(0,m.clientX-dx)+"px";w.style.top=Math.max(0,Math.min(innerHeight-90,m.clientY-dy))+"px"};t.onpointerup=()=>{t.onpointermove=null}};
+ w.onpointerdown=()=>{w.style.zIndex=++z;tasks()};a.mount(b,arg);tasks();closePops();return rec}
+function tasks(){const top=[...wins.values()].filter(r=>!r.w.classList.contains("min")).sort((a,b)=>b.w.style.zIndex-a.w.style.zIndex)[0];
+ $("#tasks").replaceChildren(...[...wins.values()].map(r=>{const b=el("button",{className:"tb"+(r===top?" on":""),textContent:r.name});
+  b.onclick=()=>{if(r===top)r.w.classList.add("min");else{r.w.classList.remove("min");r.w.style.zIndex=++z}tasks()};return b}))}
+// ---- Apps
+const calc=(b)=>{b.innerHTML=`<input id=d aria-label="Expression" placeholder="e.g. sin(30)*2" style="font-size:1.3em;text-align:right"><div class="grid"></div><small>Scientific: sin cos tan (degrees), sqrt, log, ln, pi, ^</small>`;
+ const d=b.querySelector("input"),g=b.querySelector(".grid");
+ const ev=s=>{if(!/^[\d+\-*/().,^%\sa-z]*$/i.test(s))throw 0;const f=s.replace(/\^/g,"**").replace(/\b(sin|cos|tan)\(/g,"$1d(").replace(/\bsqrt\(/g,"Math.sqrt(").replace(/\bln\(/g,"Math.log(").replace(/\blog\(/g,"Math.log10(").replace(/\bpi\b/g,"Math.PI");
+  if(/[a-z]/i.test(f.replace(/Math\.(sqrt|log10|log|PI)|sind|cosd|tand/g,"")))throw 0;
+  const r=new Function("sind","cosd","tand",`"use strict";return(${f})`)(x=>Math.sin(x*Math.PI/180),x=>Math.cos(x*Math.PI/180),x=>Math.tan(x*Math.PI/180));if(!isFinite(r))throw 0;return +r.toPrecision(12)};
+ const run=()=>{try{d.value=ev(d.value)}catch{d.value="Error"}};
+ "7 8 9 / 4 5 6 * 1 2 3 - 0 . ( + sin( cos( sqrt( ^ ) pi C ⌫ =".split(" ").forEach(k=>{const x=el("button",{textContent:k});x.onclick=()=>{if(k=="C")d.value="";else if(k=="⌫")d.value=d.value.slice(0,-1);else if(k=="=")run();else{if(d.value=="Error")d.value="";d.value+=k}};g.append(x)});
+ d.onkeydown=e=>{if(e.key=="Enter")run()}};
+const notesApp=b=>{let list=store.get("notes",[{id:1,t:"First note",c:""}]),cur=list[0];
+ b.innerHTML=`<div class="row"><select aria-label="Note"></select><button>New</button><button>Delete</button></div><input aria-label="Title"><textarea aria-label="Note text"></textarea>`;
+ const [sel,nw,del]=[b.querySelector("select"),...b.querySelectorAll("button")],ti=b.querySelector("input"),ta=b.querySelector("textarea");
+ const show=()=>{sel.innerHTML=list.map(n=>`<option value=${n.id}>${esc(n.t||"Untitled")}</option>`).join("");sel.value=cur.id;ti.value=cur.t;ta.value=cur.c};
+ const save=()=>{cur.t=ti.value;cur.c=ta.value;store.set("notes",list);sel.options[sel.selectedIndex].text=cur.t||"Untitled"};
+ ti.oninput=ta.oninput=save;sel.onchange=()=>{cur=list.find(n=>n.id==sel.value);show()};
+ nw.onclick=()=>{cur={id:Date.now(),t:"New note",c:""};list.push(cur);store.set("notes",list);show()};
+ del.onclick=()=>{if(list.length<2)return notify("Notes","Keep at least one note.");list=list.filter(n=>n!==cur);cur=list[0];store.set("notes",list);show()};show()};
+const editor=(b,path)=>{b.innerHTML=`<div class="row"><input style="flex:1" aria-label="File path"><button>Save</button><button>Download</button></div><textarea aria-label="Editor" spellcheck="false"></textarea><small></small>`;
+ const [pi,sv,dl]=[b.querySelector("input"),...b.querySelectorAll("button")],ta=b.querySelector("textarea"),st=b.querySelector("small");pi.value=path||"/Code/untitled.txt";ta.value=fs[pi.value]?.content||"";
+ sv.onclick=()=>{let p=pi.value.startsWith("/")?pi.value:"/"+pi.value;const par=p.slice(0,p.lastIndexOf("/"))||"/";if(par!=="/"&&!fs[par]?.dir)return st.textContent="Folder "+par+" does not exist.";fs[p]={content:ta.value};saveFs();st.textContent="Saved "+p};
+ dl.onclick=()=>{const a=el("a",{href:URL.createObjectURL(new Blob([ta.value])),download:pi.value.split("/").pop()});a.click();URL.revokeObjectURL(a.href)}};
+const files=b=>{let cwd="/";const draw=()=>{b.innerHTML=`<div class="row"><span><button id=u>Up</button> <button id=nf>New folder</button></span><b>${esc(cwd)}</b></div><div id=l></div><small id=i></small>`;
+ const l=b.querySelector("#l"),i=b.querySelector("#i");kids(cwd).forEach(p=>{const f=fs[p],nm=p.split("/").pop(),r=el("div",{className:"item"},`<span>${f.dir?"📁":"📄"} ${esc(nm)}</span><span><button>Details</button> <button>Delete</button></span>`);
+  r.onclick=e=>{if(e.target.tagName==="BUTTON")return;f.dir?(cwd=p,draw()):open("editor",p)};
+  const [dt,dx]=r.querySelectorAll("button");dt.onclick=()=>i.textContent=f.dir?`${nm}: folder, ${kids(p).length} items`:`${nm}: ${new Blob([f.content]).size} bytes`;
+  dx.onclick=()=>{if(f.dir&&kids(p).length)return i.textContent="Folder is not empty.";delete fs[p];saveFs();draw()};l.append(r)});
+ if(!kids(cwd).length)l.textContent="This folder is empty.";
+ b.querySelector("#u").onclick=()=>{cwd=cwd.slice(0,cwd.lastIndexOf("/"))||"/";draw()};
+ b.querySelector("#nf").onclick=()=>{const n=prompt("Folder name");if(n&&!/[\/]/.test(n)){fs[(cwd==="/"?"":cwd)+"/"+n]={dir:1};saveFs();draw()}}};draw()};
+const media=b=>{b.innerHTML=`<input type=file accept="audio/*,video/*" aria-label="Choose media"><div id=m style="flex:1;display:grid;place-items:center"><small>Choose an audio or video file from this device.</small></div>`;
+ b.querySelector("input").onchange=e=>{const f=e.target.files[0];if(!f)return;const m=b.querySelector("#m"),v=el(f.type.startsWith("video")?"video":"audio",{controls:true,src:URL.createObjectURL(f)});v.style.maxWidth="100%";m.replaceChildren(v);v.onerror=()=>m.textContent="This format is not supported by the browser."}};
+const settings=b=>{b.innerHTML=`<div class=row>Theme <select><option value=dark>Dark</option><option value=light>Light</option></select></div><div id=inf></div>`;
+ const s=b.querySelector("select");s.value=document.documentElement.dataset.theme;s.onchange=()=>theme(s.value);
+ const inf=b.querySelector("#inf"),rows=[["Screen",`${screen.width}×${screen.height} @${devicePixelRatio}x`],["Language",navigator.language],["Online",navigator.onLine?"Yes":"No"],["CPU threads",navigator.hardwareConcurrency||"unknown"],["Memory (approx.)",navigator.deviceMemory?navigator.deviceMemory+" GB":"unknown"],["Platform",navigator.platform||"unknown"]];
+ const draw=()=>inf.innerHTML=rows.map(r=>`<div class=row><span>${r[0]}</span><span>${esc(r[1])}</span></div>`).join("");draw();
+ navigator.storage?.estimate?.().then(e=>{rows.push(["Browser storage used",(e.usage/1048576).toFixed(1)+" MB of "+(e.quota/1073741824).toFixed(1)+" GB"]);draw()})};
+const term=b=>{b.innerHTML=`<div class=term></div><input aria-label="Command" placeholder="type help">`;const o=b.querySelector(".term"),i=b.querySelector("input");let cwd="/";
+ const out=t=>{o.textContent+=t+"\n";o.scrollTop=1e9};out("NEXO sandbox terminal. Not a system shell: commands only affect NEXO's virtual files.");
+ const C={help:()=>"help ls cd cat mkdir echo date clear theme",ls:()=>kids(cwd).map(p=>p.split("/").pop()+(fs[p].dir?"/":"")).join("  ")||"(empty)",
+  cd:a=>{const p=a==".."?cwd.slice(0,cwd.lastIndexOf("/"))||"/":a?.startsWith("/")?a:(cwd==="/"?"":cwd)+"/"+a;if(p!=="/"&&!fs[p]?.dir)return"No such folder";cwd=p;return""},
+  cat:a=>{const p=a?.startsWith("/")?a:(cwd==="/"?"":cwd)+"/"+a;return fs[p]&&!fs[p].dir?fs[p].content:"No such file"},
+  mkdir:a=>{if(!a||a.includes("/"))return"Usage: mkdir name";fs[(cwd==="/"?"":cwd)+"/"+a]={dir:1};saveFs();return""},
+  echo:(a,r)=>r,date:()=>new Date().toString(),clear:()=>{o.textContent="";return""},theme:a=>{if(!["dark","light"].includes(a))return"Usage: theme dark|light";theme(a);return""}};
+ i.onkeydown=e=>{if(e.key!=="Enter")return;const v=i.value.trim();i.value="";out(cwd+" $ "+v);const [c,...r]=v.split(/\s+/);if(!c)return;const f=C[c];const t=f?f(r[0],r.join(" ")):`${c}: command not found`;if(t)out(t)}};
+const APPS={files:{name:"Files",icon:"📁",mount:files},notes:{name:"Notes",icon:"📝",mount:notesApp},editor:{name:"Text Editor",icon:"✍️",mount:editor},calc:{name:"Calculator",icon:"🧮",mount:calc},media:{name:"Media Player",icon:"▶️",mount:media},term:{name:"Terminal",icon:"⌨️",mount:term},settings:{name:"Settings",icon:"⚙️",mount:settings}};
+// ---- Shell: desktop icons, start menu, popups, tray
+Object.entries(APPS).forEach(([id,a])=>{const i=el("div",{className:"ico",tabIndex:0},`<b>${a.icon}</b>${a.name}`);i.ondblclick=()=>open(id);i.onkeydown=e=>{if(e.key=="Enter")open(id)};$("#desk").append(i)});
+function closePops(){document.querySelectorAll(".pop").forEach(p=>p.classList.remove("show"));$("#ctx").style.display="none"}
+function pop(id,fn){const p=$(id),was=p.classList.contains("show");closePops();if(!was){fn?.();p.classList.add("show")}}
+function list(){const q=$("#q").value.toLowerCase();$("#alist").replaceChildren(...Object.entries(APPS).filter(([,a])=>a.name.toLowerCase().includes(q)).map(([id,a])=>{const b=el("button",{textContent:a.icon+"  "+a.name});b.onclick=()=>open(id);return b}))}
+$("#start").onclick=e=>{e.stopPropagation();pop("#menu",()=>{$("#q").value="";list();setTimeout(()=>$("#q").focus())})};$("#q").oninput=list;
+$("#q").onkeydown=e=>{if(e.key=="Enter")$("#alist button")?.click()};
+$("#qsb").onclick=e=>{e.stopPropagation();pop("#qs",()=>{$("#qs").innerHTML=`<div class=row><b>Quick settings</b></div><div class=row>Theme<button id=tt>Toggle</button></div><div class=row>Network<span>${navigator.onLine?"Online":"Offline"}</span></div><div class=row>Battery<span>${$("#bat").textContent||"Not available"}</span></div><div class=row><button id=ss>All settings</button></div>`;
+ $("#tt").onclick=()=>theme(document.documentElement.dataset.theme=="dark"?"light":"dark");$("#ss").onclick=()=>open("settings")})};
+$("#clk").onclick=e=>{e.stopPropagation();pop("#np",renderNP)};
+document.onclick=e=>{if(!e.target.closest(".pop,#ctx"))closePops()};
+document.onkeydown=e=>{if(e.key=="Escape")closePops()};
+$("#desk").oncontextmenu=e=>{e.preventDefault();const c=$("#ctx");c.innerHTML="";[["New note",()=>open("notes")],["New text file",()=>open("editor")],["Toggle theme",()=>theme(document.documentElement.dataset.theme=="dark"?"light":"dark")],["Settings",()=>open("settings")]].forEach(([t,f])=>{const b=el("button",{textContent:t});b.onclick=()=>{f();closePops()};c.append(b)});
+ c.style.display="block";c.style.left=Math.min(e.clientX,innerWidth-170)+"px";c.style.top=Math.min(e.clientY,innerHeight-190)+"px"};
+function tick(){const d=new Date();$("#clk").innerHTML=d.toLocaleTimeString([],{timeStyle:"short"})+"<br><small>"+d.toLocaleDateString([],{day:"numeric",month:"short"})+"</small>"}tick();setInterval(tick,15000);
+const netU=()=>$("#net").textContent=navigator.onLine?"Wi-Fi/online":"offline";netU();addEventListener("online",netU);addEventListener("offline",netU);
+navigator.getBattery?.().then(b=>{const u=()=>$("#bat").textContent=Math.round(b.level*100)+"%"+(b.charging?"⚡":"");u();b.onlevelchange=b.onchargingchange=u});
+notify("Welcome to NEXO","Milestone 1 prototype. Double-click an icon or open Start.");
+</script></body></html>
